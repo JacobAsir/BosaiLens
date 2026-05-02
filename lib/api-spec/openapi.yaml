@@ -3,13 +3,19 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: BosaiLens API - Japan disaster readiness and alert interpretation
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: alerts
+    description: Alert listing and demo data
+  - name: interpret
+    description: Alert interpretation and processing
+  - name: preparedness
+    description: Preparedness checklists and guidance
 paths:
   /healthz:
     get:
@@ -24,6 +30,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /alerts:
+    get:
+      operationId: getAlerts
+      tags: [alerts]
+      summary: Get alerts for a region
+      description: Returns current or mock alerts for a given region
+      parameters:
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Region code (e.g. tokyo, osaka, fukuoka)
+        - name: hazard_type
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by hazard type
+      responses:
+        "200":
+          description: Alert list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertListResponse"
+
+  /demo-alerts:
+    get:
+      operationId: getDemoAlerts
+      tags: [alerts]
+      summary: Get demo alerts
+      description: Returns realistic mock alerts for demonstration
+      responses:
+        "200":
+          description: Demo alert list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertListResponse"
+
+  /interpret-alert:
+    post:
+      operationId: interpretAlert
+      tags: [interpret]
+      summary: Interpret an alert
+      description: >
+        Normalizes an alert, applies deterministic severity/hazard mapping rules,
+        then uses LLM only to phrase the explanation. Urgency and hazard type are
+        determined by rules, not LLM.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InterpretAlertRequest"
+      responses:
+        "200":
+          description: Interpreted alert result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InterpretedAlert"
+        "422":
+          description: Validation error
+
+  /preparedness-checklists:
+    get:
+      operationId: getPreparednessChecklists
+      tags: [preparedness]
+      summary: Get preparedness checklists
+      description: Returns hazard-specific preparation checklists
+      parameters:
+        - name: hazard_type
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Hazard type to filter (heavy_rain, typhoon, flood, earthquake, heat, evacuation)
+      responses:
+        "200":
+          description: Preparedness checklist data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreparednessChecklistResponse"
+
+  /hazard-summary:
+    get:
+      operationId: getHazardSummary
+      tags: [alerts]
+      summary: Get hazard summary statistics
+      description: Returns a count of active alerts grouped by hazard type and severity
+      parameters:
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Hazard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HazardSummaryResponse"
+
+  /regions:
+    get:
+      operationId: getRegions
+      tags: [alerts]
+      summary: Get supported regions
+      description: Returns list of supported Japanese regions
+      responses:
+        "200":
+          description: Region list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionListResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +162,272 @@ components:
       required:
         - status
 
+    Region:
+      type: object
+      properties:
+        code:
+          type: string
+        name_ja:
+          type: string
+        name_en:
+          type: string
+        prefecture:
+          type: string
+      required:
+        - code
+        - name_ja
+        - name_en
+        - prefecture
+
+    RegionListResponse:
+      type: object
+      properties:
+        regions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Region"
+      required:
+        - regions
+
+    RawAlert:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+          description: Official source (e.g. JMA, NHK, local government)
+        source_url:
+          type: string
+        issued_at:
+          type: string
+          description: ISO8601 datetime
+        region:
+          type: string
+        raw_title:
+          type: string
+        raw_body:
+          type: string
+        hazard_type:
+          type: string
+          enum: [heavy_rain, typhoon, flood, earthquake, heat, evacuation, unknown]
+        severity:
+          type: string
+          enum: [advisory, watch, warning, emergency, unknown]
+        severity_label_ja:
+          type: string
+        severity_label_en:
+          type: string
+        processing_mode:
+          type: string
+          enum: [mock, live, fallback]
+      required:
+        - id
+        - source
+        - issued_at
+        - region
+        - raw_title
+        - raw_body
+        - hazard_type
+        - severity
+        - severity_label_ja
+        - severity_label_en
+        - processing_mode
+
+    AlertListResponse:
+      type: object
+      properties:
+        region:
+          type: string
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/RawAlert"
+        processing_mode:
+          type: string
+          enum: [mock, live, fallback]
+        total:
+          type: integer
+      required:
+        - alerts
+        - processing_mode
+        - total
+
+    InterpretAlertRequest:
+      type: object
+      properties:
+        alert_id:
+          type: string
+          description: ID of a known alert to interpret
+        raw_text:
+          type: string
+          description: Free-form alert text to interpret
+        region:
+          type: string
+      required: []
+
+    ChecklistItem:
+      type: object
+      properties:
+        id:
+          type: string
+        text_ja:
+          type: string
+        text_en:
+          type: string
+        category:
+          type: string
+          enum: [immediate, supplies, communication, evacuation, shelter]
+        priority:
+          type: integer
+          description: Lower number = higher priority
+      required:
+        - id
+        - text_ja
+        - text_en
+        - category
+        - priority
+
+    OfficialVsInterpreted:
+      type: object
+      properties:
+        official:
+          type: array
+          items:
+            type: string
+          description: Statements drawn directly from the official source
+        interpreted:
+          type: array
+          items:
+            type: string
+          description: Interpretive guidance generated by the rule engine plus LLM explanation
+      required:
+        - official
+        - interpreted
+
+    InterpretedAlert:
+      type: object
+      properties:
+        request_id:
+          type: string
+        region:
+          type: string
+        official_alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/RawAlert"
+        hazard_type:
+          type: string
+          enum: [heavy_rain, typhoon, flood, earthquake, heat, evacuation, unknown]
+        interpreted_risk_level:
+          type: string
+          enum: [advisory, watch, warning, emergency, unknown]
+        risk_color:
+          type: string
+          description: Hex color for UI severity display
+        recommended_actions:
+          type: array
+          items:
+            type: string
+        preparedness_checklist:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistItem"
+        official_vs_interpreted:
+          $ref: "#/components/schemas/OfficialVsInterpreted"
+        summary_ja:
+          type: string
+        summary_en:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+          description: Limitations and disclaimers
+        processing_mode:
+          type: string
+          enum: [mock, live, fallback]
+        rule_version:
+          type: string
+          description: Version of the deterministic rule set applied
+      required:
+        - request_id
+        - hazard_type
+        - interpreted_risk_level
+        - risk_color
+        - recommended_actions
+        - preparedness_checklist
+        - official_vs_interpreted
+        - summary_ja
+        - summary_en
+        - warnings
+        - processing_mode
+        - rule_version
+        - official_alerts
+
+    PreparednessChecklist:
+      type: object
+      properties:
+        hazard_type:
+          type: string
+        hazard_name_ja:
+          type: string
+        hazard_name_en:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistItem"
+      required:
+        - hazard_type
+        - hazard_name_ja
+        - hazard_name_en
+        - items
+
+    PreparednessChecklistResponse:
+      type: object
+      properties:
+        checklists:
+          type: array
+          items:
+            $ref: "#/components/schemas/PreparednessChecklist"
+      required:
+        - checklists
+
+    HazardCount:
+      type: object
+      properties:
+        hazard_type:
+          type: string
+        count:
+          type: integer
+        max_severity:
+          type: string
+          enum: [advisory, watch, warning, emergency, unknown]
+      required:
+        - hazard_type
+        - count
+        - max_severity
+
+    HazardSummaryResponse:
+      type: object
+      properties:
+        region:
+          type: string
+        total_alerts:
+          type: integer
+        by_hazard:
+          type: array
+          items:
+            $ref: "#/components/schemas/HazardCount"
+        highest_severity:
+          type: string
+          enum: [advisory, watch, warning, emergency, unknown]
+        processing_mode:
+          type: string
+          enum: [mock, live, fallback]
+      required:
+        - total_alerts
+        - by_hazard
+        - highest_severity
+        - processing_mode
